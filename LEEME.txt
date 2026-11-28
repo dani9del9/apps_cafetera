@@ -18,7 +18,9 @@ Uso
   Configuracion..., Iniciar con Windows, Salir.
 - 1 clic en el ojo: apaga / vuelve a encender en el modo que tenia antes
   (Segun horario o Siempre).
-- Doble clic en el ojo: abre la configuracion (modo oscuro). Arriba a la
+- Doble clic en el ojo: abre la configuracion (modo oscuro). Todo cambio
+  se aplica y se guarda al momento (icono incluido), y el panel se
+  actualiza solo si cambias el modo desde el icono. Arriba a la
   izquierda ves la hora de la ultima pulsacion, cuantas lleva y cuanto
   tiempo lleva Windows sin detectar actividad (si funciona, nunca pasa
   mucho del intervalo). "Probar ahora" pulsa la tecla al momento.

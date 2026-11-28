@@ -508,10 +508,17 @@ namespace Cafetera
     class Interruptor : ControlBase
     {
         bool marcado;
+        public event EventHandler Cambiado;
         public bool Checked
         {
             get { return marcado; }
-            set { if (marcado != value) { marcado = value; Invalidate(); } }
+            set
+            {
+                if (marcado == value) return;
+                marcado = value;
+                Invalidate();
+                if (Cambiado != null) Cambiado(this, EventArgs.Empty);
+            }
         }
         public Interruptor() { Size = new Size(42, 24); }
         protected override void OnClick(EventArgs e) { Checked = !Checked; base.OnClick(e); }
@@ -536,10 +543,17 @@ namespace Cafetera
     class Pastilla : ControlBase
     {
         bool marcado;
+        public event EventHandler Cambiado;
         public bool Checked
         {
             get { return marcado; }
-            set { if (marcado != value) { marcado = value; Invalidate(); } }
+            set
+            {
+                if (marcado == value) return;
+                marcado = value;
+                Invalidate();
+                if (Cambiado != null) Cambiado(this, EventArgs.Empty);
+            }
         }
         public Pastilla(string texto) { Text = texto; Size = new Size(36, 36); }
         protected override void OnClick(EventArgs e) { Checked = !Checked; base.OnClick(e); }
@@ -561,10 +575,17 @@ namespace Cafetera
     {
         string[] opciones;
         int sel, hover = -1;
+        public event EventHandler Cambiado;
         public int Seleccion
         {
             get { return sel; }
-            set { if (sel != value) { sel = value; Invalidate(); } }
+            set
+            {
+                if (sel == value) return;
+                sel = value;
+                Invalidate();
+                if (Cambiado != null) Cambiado(this, EventArgs.Empty);
+            }
         }
         public Segmentado(string[] opciones) { this.opciones = opciones; Size = new Size(300, 36); }
 
@@ -1012,8 +1033,8 @@ namespace Cafetera
         Interruptor swInactivo, swSuspension, swInicio;
         System.Windows.Forms.Timer refresco;
 
-        public Config Resultado;
-        public bool IniciarConWindows;
+        bool cargando = true;                      // true mientras se rellenan los controles desde la config
+        System.Windows.Forms.Timer aplicarTimer;   // agrupa cambios rápidos (p. ej. mantener pulsada una flecha)
         public bool SalirDeLaApp;
         Label lblTeclaAyuda;
 
@@ -1152,24 +1173,19 @@ namespace Cafetera
 
             swInactivo = Fila(tPul, "Solo si no estoy tocando nada", 164, cfg.SoloSiInactivo, ancho);
 
-            // ---------- Botones
-            Boton guardar = new Boton("Guardar", true);
-            guardar.Location = new Point(der + ancho - 110, 380);
-            guardar.Click += delegate { Guardar(); };
-            Boton cancelar = new Boton("Cancelar", false);
-            cancelar.Location = new Point(der + ancho - 110 - 12 - 110, 380);
-            cancelar.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
-            Controls.Add(guardar);
-            Controls.Add(cancelar);
+            // ---------- Botones (los cambios se aplican solos; aquí solo se cierra)
+            Boton cerrar = new Boton("Aceptar", true);
+            cerrar.Location = new Point(der + ancho - 110, 380);
+            cerrar.Click += delegate { Close(); };
+            Controls.Add(cerrar);
 
             Boton salir = new Boton("Cerrar app", false);
             salir.Peligro = true;
-            salir.Location = new Point(der, 380);
+            salir.Location = new Point(der + ancho - 110 - 12 - 110, 380);
             salir.Click += delegate
             {
                 if (!ConfirmarCierre.Preguntar(this, icono)) return;
                 SalirDeLaApp = true;
-                DialogResult = DialogResult.Abort;
                 Close();
             };
             Controls.Add(salir);
@@ -1178,12 +1194,28 @@ namespace Cafetera
             KeyDown += delegate(object s, KeyEventArgs e)
             {
                 if (selTecla.Capturando || selIntervalo.Editando) return;
-                if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); }
-                else if (e.KeyCode == Keys.Enter) Guardar();
+                if (e.KeyCode == Keys.Escape) Close();
             };
 
             ResumeLayout(false);
             PerformLayout();
+
+            // Aplicar cada cambio al momento
+            aplicarTimer = new System.Windows.Forms.Timer();
+            aplicarTimer.Interval = 250;
+            aplicarTimer.Tick += delegate { aplicarTimer.Stop(); Aplicar(); };
+            EventHandler cambio = delegate { if (!cargando) { aplicarTimer.Stop(); aplicarTimer.Start(); } };
+            EventHandler cambioYa = delegate { if (!cargando) { aplicarTimer.Stop(); Aplicar(); } };
+            segModo.Cambiado += cambioYa;
+            swInicio.Cambiado += cambioYa;
+            swSuspension.Cambiado += cambio;
+            swInactivo.Cambiado += cambio;
+            foreach (Pastilla d in dias) d.Cambiado += cambio;
+            selDesde.Cambiado += cambio;
+            selHasta.Cambiado += cambio;
+            selTecla.Cambiado += cambio;
+            selIntervalo.Cambiado += cambio;
+            cargando = false;
 
             refresco = new System.Windows.Forms.Timer();
             refresco.Interval = 1000;
@@ -1198,10 +1230,37 @@ namespace Cafetera
             Tema.TituloOscuro(this);
         }
 
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            selIntervalo.CerrarEdicion();
+            if (aplicarTimer.Enabled) { aplicarTimer.Stop(); Aplicar(); }
+            base.OnFormClosing(e);
+        }
+
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             refresco.Stop();
+            aplicarTimer.Stop();
             base.OnFormClosed(e);
+        }
+
+        // La app ha cambiado algo por su cuenta (p. ej. clic en el icono): reflejarlo aquí
+        public void Sincronizar(Config cfg, bool inicioActivo)
+        {
+            if (aplicarTimer.Enabled) { aplicarTimer.Stop(); Aplicar(); }   // no perder un cambio pendiente
+            cargando = true;
+            segModo.Seleccion = cfg.Modo == Modo.SiempreActivo ? 1 : (cfg.Modo == Modo.Desactivado ? 2 : 0);
+            for (int i = 0; i < 7; i++) dias[i].Checked = cfg.Dias[(i + 1) % 7];
+            selDesde.Valor = cfg.InicioMin;
+            selHasta.Valor = cfg.FinMin;
+            if (!selIntervalo.Editando) selIntervalo.Valor = cfg.IntervaloSeg;
+            if (!selTecla.Capturando) selTecla.Valor = cfg.Accion;
+            swInactivo.Checked = cfg.SoloSiInactivo;
+            swSuspension.Checked = cfg.EvitarSuspension;
+            swInicio.Checked = inicioActivo;
+            cargando = false;
+            AyudaTecla();
+            Refrescar();
         }
 
         void Refrescar()
@@ -1241,9 +1300,8 @@ namespace Cafetera
             }
         }
 
-        void Guardar()
+        void Aplicar()
         {
-            selIntervalo.CerrarEdicion();
             Config c = new Config();
             c.Modo = segModo.Seleccion == 1 ? Modo.SiempreActivo : (segModo.Seleccion == 2 ? Modo.Desactivado : Modo.Horario);
             for (int i = 0; i < 7; i++) c.Dias[(i + 1) % 7] = dias[i].Checked;
@@ -1253,10 +1311,8 @@ namespace Cafetera
             c.Accion = selTecla.Valor;
             c.SoloSiInactivo = swInactivo.Checked;
             c.EvitarSuspension = swSuspension.Checked;
-            Resultado = c;
-            IniciarConWindows = swInicio.Checked;
-            DialogResult = DialogResult.OK;
-            Close();
+            app.AplicarDesdePanel(c, swInicio.Checked);
+            Refrescar();
         }
 
         Tarjeta Tarjeta_(string titulo, int x, int y, int w, int h)
@@ -1328,7 +1384,7 @@ namespace Cafetera
         DateTime ultimaPulsacion = DateTime.MinValue;
         int estadoActual = -1;           // 0 = activa, 1 = en espera, 2 = desactivada
         bool despiertoAplicado = false;
-        bool configAbierta = false;
+        FormConfig panel;   // ventana de configuración abierta (o null)
         int clics = 0;
         System.Windows.Forms.Timer timerClics;
 
@@ -1356,6 +1412,7 @@ namespace Cafetera
             miInicio = new ToolStripMenuItem("Iniciar con Windows", null, delegate
             {
                 InicioWindows.Establecer(!InicioWindows.Activo());
+                if (panel != null) panel.Sincronizar(cfg, InicioWindows.Activo());
             });
             ToolStripMenuItem miSalir = new ToolStripMenuItem("Salir", null, delegate { Salir(); });
 
@@ -1501,34 +1558,38 @@ namespace Cafetera
             cfg.Guardar();
             estadoActual = -1;
             Comprobar();
+            if (panel != null) panel.Sincronizar(cfg, InicioWindows.Activo());
         }
 
         void AbrirConfig()
         {
-            if (configAbierta) return;
-            configAbierta = true;
-            bool salir = false;
-            try
+            if (panel != null && !panel.IsDisposed)
             {
-                using (FormConfig f = new FormConfig(cfg.Clonar(), InicioWindows.Activo(), icoVentana, this))
-                {
-                    f.ShowDialog();
-                    if (f.SalirDeLaApp) salir = true;
-                    else if (f.DialogResult == DialogResult.OK && f.Resultado != null)
-                    {
-                        Config nueva = f.Resultado;
-                        if (nueva.Modo != Modo.Desactivado) nueva.ModoAnterior = nueva.Modo;
-                        else nueva.ModoAnterior = cfg.Modo != Modo.Desactivado ? cfg.Modo : cfg.ModoAnterior;
-                        cfg = nueva;
-                        cfg.Guardar();
-                        InicioWindows.Establecer(f.IniciarConWindows);
-                        estadoActual = -1;
-                        Comprobar();
-                    }
-                }
+                if (panel.WindowState == FormWindowState.Minimized) panel.WindowState = FormWindowState.Normal;
+                panel.Activate();
+                return;
             }
-            finally { configAbierta = false; }
-            if (salir) Salir();
+            panel = new FormConfig(cfg.Clonar(), InicioWindows.Activo(), icoVentana, this);
+            panel.FormClosed += delegate(object s, FormClosedEventArgs e)
+            {
+                bool salir = ((FormConfig)s).SalirDeLaApp;
+                panel = null;
+                if (salir) Salir();
+            };
+            panel.Show();
+            panel.Activate();
+        }
+
+        // Llamado por el panel cada vez que cambia algo
+        public void AplicarDesdePanel(Config nueva, bool iniciarConWindows)
+        {
+            if (nueva.Modo != Modo.Desactivado) nueva.ModoAnterior = nueva.Modo;
+            else nueva.ModoAnterior = cfg.Modo != Modo.Desactivado ? cfg.Modo : cfg.ModoAnterior;
+            cfg = nueva;
+            cfg.Guardar();
+            if (InicioWindows.Activo() != iniciarConWindows) InicioWindows.Establecer(iniciarConWindows);
+            estadoActual = -1;
+            Comprobar();
         }
 
         void Salir()
