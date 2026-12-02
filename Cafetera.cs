@@ -324,6 +324,8 @@ namespace Cafetera
     // Ojo de línea: abierto = activa, cerrado = en espera / desactivada
     static class Iconos
     {
+        [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr hIcon);
+
         public static readonly Color Gris = Color.FromArgb(0x8C, 0x8C, 0x8C);
 
         public static Icon Crear(int estado, Color c) { return Crear(estado, c, false); }
@@ -345,7 +347,14 @@ namespace Cafetera
                             g.FillEllipse(b, 14.0f * u - r, 13.9f * u - r, 2 * r, 2 * r);
                     }
                 }
-                return Icon.FromHandle(bmp.GetHicon());   // se crean al arrancar y viven toda la ejecución
+                // Copia con handle propio: no depende del HICON temporal de GetHicon
+                IntPtr h = bmp.GetHicon();
+                try
+                {
+                    using (Icon tmp = Icon.FromHandle(h))
+                        return (Icon)tmp.Clone();
+                }
+                finally { DestroyIcon(h); }
             }
         }
 
@@ -1385,6 +1394,12 @@ namespace Cafetera
         int estadoActual = -1;           // 0 = activa, 1 = en espera, 2 = desactivada
         bool despiertoAplicado = false;
         FormConfig panel;   // ventana de configuración abierta (o null)
+        Control invocador;  // para volver al hilo de la interfaz desde eventos del sistema
+        System.Windows.Forms.Timer timerIcono;
+        EventHandler alCambiarPantalla;
+        UserPreferenceChangedEventHandler alCambiarPreferencias;
+        PowerModeChangedEventHandler alCambiarEnergia;
+        SessionSwitchEventHandler alCambiarSesion;
         int clics = 0;
         System.Windows.Forms.Timer timerClics;
 
@@ -1394,9 +1409,7 @@ namespace Cafetera
             cfg = Config.Cargar(out nuevo);
 
             // 3 iconos según el modo: Siempre = ojo · Según horario = ojo con puntito · Apagada = ojo cerrado
-            icoActivo = Iconos.Crear(0, Color.Black);
-            icoPunto = Iconos.Crear(0, Color.Black, true);
-            icoOff = Iconos.Crear(2, Iconos.Gris);
+            CrearIconosBandeja();
             icoVentana = Iconos.Crear(0, Tema.Acento);
 
             ContextMenuStrip menu = new ContextMenuStrip();
@@ -1465,6 +1478,31 @@ namespace Cafetera
             timer.Interval = 5000;
             timer.Tick += delegate { Comprobar(); };
             timer.Start();
+
+            // Mantener el icono sano
+            invocador = new Control();
+            invocador.CreateControl();
+            IntPtr forzar = invocador.Handle;
+            timerIcono = new System.Windows.Forms.Timer();
+            timerIcono.Interval = 10 * 60 * 1000;
+            timerIcono.Tick += delegate { RegenerarIconos(); };
+            timerIcono.Start();
+            alCambiarPantalla = delegate { RegenerarLuego(); };
+            alCambiarPreferencias = delegate { RegenerarLuego(); };
+            alCambiarEnergia = delegate(object s, PowerModeChangedEventArgs e)
+            {
+                if (e.Mode == PowerModes.Resume) RegenerarLuego();
+            };
+            alCambiarSesion = delegate(object s, SessionSwitchEventArgs e)
+            {
+                if (e.Reason == SessionSwitchReason.SessionUnlock || e.Reason == SessionSwitchReason.SessionLogon ||
+                    e.Reason == SessionSwitchReason.RemoteConnect || e.Reason == SessionSwitchReason.ConsoleConnect)
+                    RegenerarLuego();
+            };
+            SystemEvents.DisplaySettingsChanged += alCambiarPantalla;
+            SystemEvents.UserPreferenceChanged += alCambiarPreferencias;
+            SystemEvents.PowerModeChanged += alCambiarEnergia;
+            SystemEvents.SessionSwitch += alCambiarSesion;
             Comprobar();
         }
 
@@ -1513,6 +1551,30 @@ namespace Cafetera
                        (cfg.Modo == Modo.SiempreActivo ? " (siempre)" : "");
             if (estadoActual == 1) return "En espera (" + cfg.ResumenHorario() + ")";
             return "Desactivada";
+        }
+
+        void CrearIconosBandeja()
+        {
+            icoActivo = Iconos.Crear(0, Color.Black);
+            icoPunto = Iconos.Crear(0, Color.Black, true);
+            icoOff = Iconos.Crear(2, Iconos.Gris);
+        }
+
+        // Windows a veces "pierde" la imagen del icono (bloqueo, suspensión, cambio de pantalla,
+        // reinicio del explorador…). Se vuelven a crear y a enviar a la barra de tareas.
+        void RegenerarIconos()
+        {
+            if (icono == null) return;
+            Icon a = icoActivo, b = icoPunto, c = icoOff;
+            CrearIconosBandeja();
+            ActualizarIcono();
+            a.Dispose(); b.Dispose(); c.Dispose();
+        }
+
+        void RegenerarLuego()
+        {
+            try { if (invocador.IsHandleCreated) invocador.BeginInvoke((MethodInvoker)RegenerarIconos); }
+            catch { }
         }
 
         void ActualizarIcono()
@@ -1596,6 +1658,11 @@ namespace Cafetera
         {
             timer.Stop();
             timerClics.Stop();
+            timerIcono.Stop();
+            SystemEvents.DisplaySettingsChanged -= alCambiarPantalla;
+            SystemEvents.UserPreferenceChanged -= alCambiarPreferencias;
+            SystemEvents.PowerModeChanged -= alCambiarEnergia;
+            SystemEvents.SessionSwitch -= alCambiarSesion;
             MantenerDespierto(false);
             icono.Visible = false;
             icono.Dispose();
