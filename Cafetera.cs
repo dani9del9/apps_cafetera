@@ -94,8 +94,8 @@ namespace Cafetera
         public Modo ModoAnterior = Modo.Horario;   // al que vuelve al reactivar con un clic
         // Índice = DayOfWeek (0 = domingo ... 6 = sábado)
         public bool[] Dias = new bool[] { false, true, true, true, true, true, false };
-        public int InicioMin = 7 * 60;
-        public int FinMin = 17 * 60;
+        public int InicioMin = 7 * 60 + 30;   // 07:30
+        public int FinMin = 18 * 60;          // 18:00
         public int IntervaloSeg = 60;
         public int Accion = 0x10;   // Mayús (Shift). VK de la tecla, o -1/-2/-3 = clic izquierdo/derecho/central
         public bool SoloSiInactivo = true;
@@ -1376,7 +1376,7 @@ namespace Cafetera
         Config cfg;
         NotifyIcon icono;
         System.Windows.Forms.Timer timer;
-        Icon icoActivo, icoPunto, icoOff, icoVentana;
+        Icon icoActivo, icoPunto, icoPuntoCerrado, icoOff, icoVentana;
         int pulsaciones = 0;
 
         public DateTime UltimaPulsacion { get { return ultimaPulsacion; } }
@@ -1556,7 +1556,8 @@ namespace Cafetera
         void CrearIconosBandeja()
         {
             icoActivo = Iconos.Crear(0, Color.Black);
-            icoPunto = Iconos.Crear(0, Color.Black, true);
+            icoPunto = Iconos.Crear(0, Color.Black, true);          // horario, dentro de hora
+            icoPuntoCerrado = Iconos.Crear(1, Color.Black, true);   // horario, fuera de hora
             icoOff = Iconos.Crear(2, Iconos.Gris);
         }
 
@@ -1565,10 +1566,10 @@ namespace Cafetera
         void RegenerarIconos()
         {
             if (icono == null) return;
-            Icon a = icoActivo, b = icoPunto, c = icoOff;
+            Icon a = icoActivo, b = icoPunto, c = icoOff, d = icoPuntoCerrado;
             CrearIconosBandeja();
             ActualizarIcono();
-            a.Dispose(); b.Dispose(); c.Dispose();
+            a.Dispose(); b.Dispose(); c.Dispose(); d.Dispose();
         }
 
         void RegenerarLuego()
@@ -1579,7 +1580,7 @@ namespace Cafetera
 
         void ActualizarIcono()
         {
-            if (cfg.Modo == Modo.Horario) icono.Icon = icoPunto;
+            if (cfg.Modo == Modo.Horario) icono.Icon = estadoActual == 0 ? icoPunto : icoPuntoCerrado;
             else icono.Icon = cfg.Modo == Modo.SiempreActivo ? icoActivo : icoOff;
             string t = "Cafetera - " + TextoEstado();
             icono.Text = t.Length > 63 ? t.Substring(0, 63) : t;

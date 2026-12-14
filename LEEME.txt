@@ -12,7 +12,8 @@ Uso
 ---
 - Ejecuta Cafetera.exe. No abre ventana: aparece un ojo junto al reloj.
   (En Windows 11 puede quedar escondida en la flecha ^; arrastrala fuera.)
-- Icono: ojo = siempre activa; ojo con puntito = segun horario;
+- Icono: ojo = siempre activa; ojo con puntito = segun horario (abierto en
+  horario, cerrado fuera de horario);
   ojo cerrado gris = apagada.
 - Clic derecho: cambiar modo (Segun horario / Siempre activa / Desactivada),
   Configuracion..., Iniciar con Windows, Salir.
@@ -30,7 +31,7 @@ Uso
 - Cada: flechas, rueda, o clic en el centro para escribirlo (1:30, 90...).
 - Boton rojo "Cerrar app": cierra Cafetera del todo.
 
-Por defecto: lunes a viernes de 07:00 a 17:00, Mayus (Shift) cada 1 min
+Por defecto: lunes a viernes de 07:30 a 18:00, Mayus (Shift) cada 1 min
 (minimo 5 s), solo si no has tocado teclado/raton en ese tiempo, sin
 impedir la suspension del PC, e iniciar con Windows activado.
 
